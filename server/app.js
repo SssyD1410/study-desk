@@ -43,6 +43,7 @@ function cleanState(s) {
     id: t.id, name: str(t.name, 200) || 'Untitled',
     goal: Math.max(1, Math.min(1440, Math.round(num(t.goal, 60)))),
     color: /^#[0-9a-fA-F]{6}$/.test(t.color) ? t.color : '#1f6f5c',
+    ...(t.archived ? { archived: true } : {}),
   })));
   const log = uniq(arr(s.log).filter(l => l && ID_RE.test(l.id) && typeof l.t === 'string' && ID_RE.test(l.t))
     .map(l => ({ id: l.id, t: l.t, s: Math.round(num(l.s, NaN)), e: Math.round(num(l.e, NaN)) }))
@@ -210,7 +211,8 @@ function createApp({ db, publicDir = path.join(__dirname, '..', 'public'), local
     const prefs = db.get('SELECT data FROM user_prefs WHERE user_id = ?', [uid]);
     const p = prefs ? JSON.parse(prefs.data) : {};
     return {
-      topics: db.all('SELECT id, name, goal, color FROM topics WHERE user_id = ? ORDER BY pos', [uid]),
+      topics: db.all('SELECT id, name, goal, color, archived FROM topics WHERE user_id = ? ORDER BY pos', [uid])
+        .map(({ archived, ...t }) => (archived ? { ...t, archived: true } : t)),
       log: db.all('SELECT id, topic_id AS t, start_ms AS s, end_ms AS e FROM study_sessions WHERE user_id = ? ORDER BY start_ms', [uid]),
       todos: db.all('SELECT id, text, quadrant AS q, done FROM todos WHERE user_id = ? ORDER BY pos', [uid]).map(t => ({ ...t, done: !!t.done })),
       run: p.run || null, pause: p.pause || null, pomo: p.pomo, notified: p.notified || {}, settings: p.settings,
@@ -231,7 +233,7 @@ function createApp({ db, publicDir = path.join(__dirname, '..', 'public'), local
     const s = cleanState(req.body.state);
     db.tx(() => {
       for (const t of ['topics', 'study_sessions', 'todos']) db.run(`DELETE FROM ${t} WHERE user_id = ?`, [uid]);
-      s.topics.forEach((t, i) => db.run('INSERT INTO topics(user_id, id, name, goal, color, pos) VALUES(?,?,?,?,?,?)', [uid, t.id, t.name, t.goal, t.color, i]));
+      s.topics.forEach((t, i) => db.run('INSERT INTO topics(user_id, id, name, goal, color, pos, archived) VALUES(?,?,?,?,?,?,?)', [uid, t.id, t.name, t.goal, t.color, i, t.archived ? 1 : 0]));
       for (const l of s.log) db.run('INSERT INTO study_sessions(user_id, id, topic_id, start_ms, end_ms) VALUES(?,?,?,?,?)', [uid, l.id, l.t, l.s, l.e]);
       s.todos.forEach((t, i) => db.run('INSERT INTO todos(user_id, id, text, quadrant, done, pos) VALUES(?,?,?,?,?,?)', [uid, t.id, t.text, t.q, t.done ? 1 : 0, i]));
       db.run('INSERT INTO user_prefs(user_id, data) VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET data = excluded.data', [uid, JSON.stringify(s.prefs)]);

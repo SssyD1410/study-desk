@@ -112,3 +112,30 @@ test('data persists to the SQLite file', async () => {
   assert.equal(db.get("SELECT COUNT(*) AS n FROM users WHERE username = 'carol'").n, 0);
   db.close();
 });
+
+test('deleted topics keep their history', async () => {
+  const a = client();
+  await a('POST', '/api/register', { username: 'archiver', password: 'correct horse battery' });
+  const topics = [{ id: 'math1', name: 'Math', goal: 60, color: '#1f6f5c', archived: true }, { id: 'cs1', name: 'CS', goal: 30, color: '#3b6fb6' }];
+  const r = await a('PUT', '/api/state', { baseRev: 0, state: state({ topics }) });
+  assert.equal(r.status, 200);
+  const s = (await a('GET', '/api/state')).data.state;
+  assert.deepEqual(s.topics, topics);
+  assert.equal(s.log.length, 1);
+  assert.equal(s.log[0].t, 'math1');
+});
+
+test('upgrades a 1.1 database without the archived column', async () => {
+  const { openDb } = require('../server/db');
+  const f = path.join(dir, 'old', 'studydesk.sqlite');
+  const initSqlJs = require('sql.js');
+  const SQL = await initSqlJs();
+  const old = new SQL.Database();
+  old.run('CREATE TABLE topics(user_id INTEGER NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL, goal INTEGER NOT NULL, color TEXT NOT NULL, pos INTEGER NOT NULL, PRIMARY KEY(user_id, id))');
+  old.run("INSERT INTO topics VALUES(1,'t1','Old',60,'#1f6f5c',0)");
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  fs.writeFileSync(f, Buffer.from(old.export()));
+  const db = await openDb(f);
+  assert.deepEqual(db.all('SELECT id, archived FROM topics'), [{ id: 't1', archived: 0 }]);
+  db.close();
+});

@@ -176,3 +176,14 @@ textarea:focus{outline:none;border-color:var(--acc)}
 .qsel{font-size:13px;padding:6px 8px;max-width:190px}
 @media(max-width:560px){.prow{flex-direction:column;align-items:stretch}.prow select{max-width:none}}
 .it>.dot,.it>span.mut{flex:none}
+.sw{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;align-items:center}
+.swb{width:24px;height:24px;border-radius:50%;background:var(--c);border:0;padding:0;cursor:pointer;position:relative;box-shadow:0 0 0 1px rgba(0,0,0,.08) inset;transition:transform .12s}
+.swb:hover{transform:scale(1.1)}
+.swb.on{box-shadow:0 0 0 2px var(--card),0 0 0 4px var(--c)}
+.swc{display:inline-flex;align-items:center;justify-content:center;background:var(--soft);color:var(--mut);box-shadow:0 0 0 1px var(--line) inset}
+.swc.on{background:var(--c);color:#fff}
+.swc input{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer;padding:0;border:0}
+.swc .ic{width:14px;height:14px;pointer-events:none}
+.ted{border-color:color-mix(in srgb,var(--acc) 40%,var(--line))}
+.ted #teName{flex:1 1 200px}
+@media(max-width:560px){.card .row>input[type=text]{flex:1 1 100%}}

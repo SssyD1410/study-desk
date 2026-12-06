@@ -5,3 +5,4 @@ data/
 *.sqlite.tmp
 .DS_Store
 .claude/
+personal/

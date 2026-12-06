@@ -1,4 +1,4 @@
-const COL=['#1f6f5c','#c8553d','#d9a21b','#3b6fb6','#8a4fa3','#2a9d8f','#e07a5f'];
+const COL=['#1f6f5c','#c8553d','#d9a21b','#3b6fb6','#8a4fa3','#2a9d8f','#e07a5f','#d4537e','#5b6ee1','#7a8b3c','#8a97a0','#b5651d'];
 const QN=['Do first (urgent + important)','Schedule (important)','Delegate (urgent)','Eliminate (neither)'];
 const $=s=>document.querySelector(s);
 const I=n=>'<svg class="ic" aria-hidden="true"><use href="#i-'+n+'"/></svg>';
@@ -66,27 +66,47 @@ function getCtx(){try{AC=AC||new (window.AudioContext||window.webkitAudioContext
 function beep(){const a=getCtx();if(!a)return;
  for(let i=0;i<3;i++){const o=a.createOscillator(),g=a.createGain(),t=a.currentTime+i*.3;o.frequency.value=i%2?660:880;g.gain.value=.4;o.connect(g);g.connect(a.destination);o.start(t);o.stop(t+.2)}}
 const topic=id=>S.topics.find(t=>t.id===id);
+// Deleting a topic archives it: it leaves the active lists but its sessions stay in the history.
+const live=()=>S.topics.filter(t=>!t.archived);
+const nextColor=()=>{const used=new Set(live().map(t=>t.color));return COL.find(c=>!used.has(c))||COL[S.topics.length%COL.length]};
+let newColor=null,topicEd=null,purgeArm=null;
+function swatches(k,cur){
+ return `<div class="sw" role="group" aria-label="Color">${COL.map(c=>`<button type="button" class="swb ${c===cur?'on':''}" style="--c:${c}" data-act="pickColor" data-k="${k}" data-c="${c}" aria-label="Color ${c}" aria-pressed="${c===cur}"></button>`).join('')}
+ <label class="swb swc ${COL.includes(cur)?'':'on'}" style="--c:${cur}" title="Custom color"><input type="color" value="${cur}" data-act="pickColorIn" data-k="${k}" aria-label="Custom color"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg></label></div>`}
+// update the picked color in place, so text typed in the same form is kept
+function setColor(k,c,box){if(k==='new')newColor=c;else if(topicEd)topicEd.color=c;
+ if(!box)return;box.querySelectorAll('.swb').forEach(b=>{const on=b.dataset.c===c;b.classList.toggle('on',on);if(b.dataset.c)b.setAttribute('aria-pressed',on)});
+ const cu=box.querySelector('.swc');cu.style.setProperty('--c',c);cu.classList.toggle('on',!COL.includes(c));cu.querySelector('input').value=c}
+const allTime=id=>S.log.reduce((a,l)=>a+(l.t===id?l.e-l.s:0),0);
 
 function vTasks(){
- const [a,b]=today();let tot=0,goal=0;
- S.topics.forEach(t=>{tot+=Math.min(spent(t.id,a,b),t.goal*6e4);goal+=t.goal*6e4});
+ const [a,b]=today();let tot=0,goal=0;if(!newColor)newColor=nextColor();
+ live().forEach(t=>{tot+=Math.min(spent(t.id,a,b),t.goal*6e4);goal+=t.goal*6e4});
  let h=`<div class="card"><div class="row"><b>Today overall</b><span class="sp"></span><span class="mut" data-all>${hm(tot)} of ${hm(goal)}</span></div>
  <div class="bar"><i data-allbar style="width:${goal?tot/goal*100:0}%;background:var(--acc)"></i></div></div>`;
- h+=`<div class="card row"><input type="text" id="tn" placeholder="New topic, e.g. Linear algebra" data-add="topic"><input type="number" id="tg" value="60" min="5" step="5" aria-label="Goal in minutes"><span class="mut">min goal</span><button class="b p" data-act="addTopic">Add topic</button></div>`;
- if(!S.topics.length)h+=`<div class="empty">Add a topic and a daily goal, then press Start to track your time.</div>`;
- for(const t of S.topics){const run=S.run&&S.run.t===t.id,pz=(S.pause&&S.pause.t===t.id)||(S.pomo.paused&&S.pomo.phase==='focus'&&S.pomo.topic===t.id),ms=spent(t.id,a,b),p=Math.min(100,ms/(t.goal*6e4)*100);
+ h+=`<div class="card"><div class="row"><input type="text" id="tn" placeholder="New topic, e.g. Linear algebra" data-add="topic" maxlength="200"><input type="number" id="tg" value="60" min="5" step="5" aria-label="Goal in minutes"><span class="mut">min goal</span><button class="b p" data-act="addTopic">Add topic</button></div>${swatches('new',newColor)}</div>`;
+ if(!live().length)h+=`<div class="empty">Add a topic and a daily goal, then press Start to track your time.</div>`;
+ for(const t of live()){
+  if(topicEd&&topicEd.id===t.id){h+=`<div class="card ted"><div class="row"><span class="dot" style="background:${topicEd.color}" data-tedot></span><b>Edit topic</b></div>
+  <div class="row" style="margin-top:10px"><input type="text" id="teName" value="${esc(topicEd.name)}" maxlength="200" aria-label="Topic name"><input type="number" id="teGoal" value="${topicEd.goal}" min="5" step="5" aria-label="Goal in minutes"><span class="mut">min goal</span></div>
+  ${swatches('edit',topicEd.color)}<div class="err" id="teErr"></div>
+  <div class="row" style="margin-top:12px"><button class="b p" data-act="teSave">Save</button><button class="b" data-act="teCancel">Cancel</button><span class="sp"></span><span class="mut">Changes apply to past sessions too.</span></div></div>`;continue}
+  const run=S.run&&S.run.t===t.id,pz=(S.pause&&S.pause.t===t.id)||(S.pomo.paused&&S.pomo.phase==='focus'&&S.pomo.topic===t.id),ms=spent(t.id,a,b),p=Math.min(100,ms/(t.goal*6e4)*100);
   h+=`<div class="card"><div class="row"><span class="dot" style="background:${t.color}"></span><b>${esc(t.name)}</b><span class="sp"></span>
   <span class="big" data-t="${t.id}">${fmt(ms)}</span></div>
   <div class="bar"><i data-bar="${t.id}" style="width:${p}%;background:${t.color}"></i></div>
   <div class="row"><span class="mut" data-pct="${t.id}">${Math.round(p)}% of ${t.goal} min${p>=100?' · goal reached':''}</span><span class="sp"></span>
   ${run?`<button class="b" data-act="pause" data-id="${t.id}">Pause</button><button class="b" data-act="stop" data-id="${t.id}">Stop</button>`:pz?`<button class="b p" data-act="resume" data-id="${t.id}">Resume</button><button class="b" data-act="stop" data-id="${t.id}">Stop</button>`:`<button class="b p" data-act="start" data-id="${t.id}">Start</button>`}
-  <button class="x" data-act="delTopic" data-id="${t.id}" aria-label="Delete topic">${I('x')}</button></div></div>`}
+  <button class="x" data-act="editTopic" data-id="${t.id}" aria-label="Edit topic" title="Edit name and color">${I('edit')}</button><button class="x" data-act="delTopic" data-id="${t.id}" aria-label="Delete topic" title="Delete (history is kept)">${I('x')}</button></div></div>`}
+ const gone=S.topics.filter(t=>t.archived);
+ if(gone.length)h+=`<div class="card"><b class="sect">Deleted topics</b><p class="mut" style="margin:4px 0 6px">Their past sessions still count in Stats. Restore a topic to track it again.</p>${gone.map(t=>{const n=S.log.filter(l=>l.t===t.id).length;
+  return `<div class="it"><span class="dot" style="background:${t.color}"></span><span>${esc(t.name)}<br><small class="mut">${hm(allTime(t.id))} in ${n} session${n===1?'':'s'}</small></span><button class="b" data-act="restoreTopic" data-id="${t.id}">Restore</button><button class="b" data-act="purgeTopic" data-id="${t.id}">${purgeArm===t.id?'Erase '+n+' session'+(n===1?'':'s')+'?':'Delete forever'}</button></div>`}).join('')}</div>`;
  return h}
 
 // ---- Home: the start page shown when the app opens
 const dayTot=o=>Object.values(o||{}).reduce((a,b)=>a+b,0);
 function todayTotals(){const [a,b]=today();let tot=0,goal=0,raw=0;
- S.topics.forEach(t=>{const ms=spent(t.id,a,b);raw+=ms;tot+=Math.min(ms,t.goal*6e4);goal+=t.goal*6e4});return {tot,goal,raw}}
+ live().forEach(t=>{const ms=spent(t.id,a,b);raw+=ms;tot+=Math.min(ms,t.goal*6e4);goal+=t.goal*6e4});return {tot,goal,raw}}
 const RING=2*Math.PI*52;
 function vHome(){
  const now=Date.now(),hr=parts(now).h,greet=hr<5?'Good evening':hr<12?'Good morning':hr<18?'Good afternoon':'Good evening';
@@ -101,7 +121,7 @@ function vHome(){
   <div class="st3"><div><b data-htot>${hm(raw)}</b><span>studied today</span></div><div><b>${pomos}</b><span>pomodoro${pomos===1?'':'s'}</span></div><div><b>${streak}</b><span>day streak</span></div></div></div></div>`;
  if(run)h+=`<div class="card nowc"><span class="dot" style="background:${run.color}"></span><div><div class="mut">Studying now</div><b>${esc(run.name)}</b></div><span class="sp"></span><span class="big" data-t="${run.id}">${fmt(spent(run.id,...today()))}</span><button class="b" data-act="pause">Pause</button><button class="b" data-act="stop">Stop</button></div>`;
  h+=`<div class="hgrid"><div class="card"><div class="row"><b class="sect">Topics</b><span class="sp"></span><button class="lnk" data-tab="tasks">Manage</button></div>`;
- h+=S.topics.length?S.topics.map(t=>{const ms=spent(t.id,...today()),pc=Math.min(100,ms/(t.goal*6e4)*100),on=S.run&&S.run.t===t.id;
+ h+=live().length?live().map(t=>{const ms=spent(t.id,...today()),pc=Math.min(100,ms/(t.goal*6e4)*100),on=S.run&&S.run.t===t.id;
   return `<div class="it"><span class="dot" style="background:${t.color}"></span><span><span class="tn">${esc(t.name)}</span><span class="mbar"><i data-bar="${t.id}" style="width:${pc}%;background:${t.color}"></i></span></span><span class="mut" data-t="${t.id}">${fmt(ms)}</span>${on?`<button class="b" data-act="pause">Pause</button>`:`<button class="b p" data-act="start" data-id="${t.id}">Start</button>`}</div>`}).join('')
   :`<div class="empty">No topics yet. <button class="lnk" data-tab="tasks">Add your first topic</button></div>`;
  h+=`</div><div class="card"><div class="row"><b class="sect">Do first</b><span class="sp"></span><button class="lnk" data-tab="matrix">Open matrix</button></div>${first.map(item).join('')||'<div class="empty">Nothing urgent. Nice.</div>'}</div></div>`;
@@ -123,14 +143,14 @@ function vPrefs(){
 
 function vPomo(){
  const p=S.pomo,ph=p.phase,idle=ph==='idle';
- const opts=S.topics.map(t=>`<option value="${t.id}" ${p.topic===t.id?'selected':''}>${esc(t.name)}</option>`).join('');
+ const opts=live().map(t=>`<option value="${t.id}" ${p.topic===t.id?'selected':''}>${esc(t.name)}</option>`).join('');
  const lab=({idle:'Ready to focus',focus:'Focus time',breakwait:'Focus done. Your break is ready',break:'Break time'}[ph]||'')+(p.paused?' (paused)':'');
  const ms=idle?p.focus*6e4:ph==='breakwait'?p.brk*6e4:p.paused?p.left:Math.max(0,p.end-Date.now());
- const btns=idle?`<button class="b p" data-act="pStart" ${S.topics.length?'':'disabled'}>Start focus</button>`:ph==='breakwait'?`<button class="b p" data-act="bStart">Start break</button><button class="b" data-act="bSkip">Skip break</button>`:`<button class="b ${p.paused?'p':''}" data-act="${p.paused?'resume':'pause'}">${p.paused?'Resume':'Pause'}</button><button class="b" data-act="pStop">Stop</button>`;
+ const btns=idle?`<button class="b p" data-act="pStart" ${live().length?'':'disabled'}>Start focus</button>`:ph==='breakwait'?`<button class="b p" data-act="bStart">Start break</button><button class="b" data-act="bSkip">Skip break</button>`:`<button class="b ${p.paused?'p':''}" data-act="${p.paused?'resume':'pause'}">${p.paused?'Resume':'Pause'}</button><button class="b" data-act="pStop">Stop</button>`;
  return `<div class="card"><div class="mut" style="text-align:center" data-phase>${lab}</div>
  <div class="clock" data-clock>${fmt(ms)}</div>
  <div class="row" style="justify-content:center">
- ${S.topics.length?`<select data-act="pTopic" ${idle?'':'disabled'}>${opts}</select>`:'<span class="mut">Add a topic first (Topics tab)</span>'}
+ ${live().length?`<select data-act="pTopic" ${idle?'':'disabled'}>${opts}</select>`:'<span class="mut">Add a topic first (Topics tab)</span>'}
  ${btns}</div>
  <p class="mut" style="text-align:center">Focus time counts toward the chosen topic. Breaks never start on their own. ${p.day===dayKey(Date.now())?p.count:0} pomodoro(s) done today.</p></div>
  <div class="card row"><label>Focus <input type="number" min="1" max="120" value="${p.focus}" data-act="pFocus"> min</label>
@@ -174,8 +194,8 @@ const toLI=ts=>{const d=parts(ts),p=n=>String(n).padStart(2,'0');return d.y+'-'+
 const fromLI=v=>{const m=/^(d{4})-(d{2})-(d{2})T(d{2}):(d{2})/.exec(v||'');return m?zoned(+m[1],m[2]-1,+m[3],+m[4],+m[5]):NaN};
 function ensureIds(){S.log.forEach(l=>{if(!l.id)l.id=uid()})}
 const focusEd=()=>{const f=$('#sed');if(f&&f.scrollIntoView)f.scrollIntoView({block:'center'})};
-function addS(){if(!S.topics.length)return;const now=Math.floor(Date.now()/6e4)*6e4;const r0=parts(range()[0]);let st=zoned(r0.y,r0.m,r0.d,9),en=st+36e5;if(en>now){en=now;st=en-36e5}
- edit={id:'',t:S.topics[0].id,s:st,e:en,err:'',arm:false};render();focusEd()}
+function addS(){if(!live().length)return;const now=Math.floor(Date.now()/6e4)*6e4;const r0=parts(range()[0]);let st=zoned(r0.y,r0.m,r0.d,9),en=st+36e5;if(en>now){en=now;st=en-36e5}
+ edit={id:'',t:live()[0].id,s:st,e:en,err:'',arm:false};render();focusEd()}
 function editS(id){const l=S.log.find(x=>x.id===id);if(!l)return;stat.v='day';stat.a=dayStart(l.s);edit={id,t:l.t,s:l.s,e:l.e,err:'',arm:false};render();focusEd()}
 function readForm(){const g=(i,o)=>{const v=$(i).value;return v===toLI(o)?o:fromLI(v)};edit.t=$('#etp').value;edit.s=g('#ess',edit.s);edit.e=g('#eee',edit.e)}
 function saveS(){if(!edit)return;readForm();const {id,t,s,e}=edit,now=Date.now();let err='';
@@ -190,7 +210,7 @@ function delS(){if(!edit||!edit.id)return;if(!edit.arm){readForm();edit.arm=true
  S.log=S.log.filter(x=>x.id!==edit.id);edit=null;save();render()}
 function sessCard(it){
  const frm=edit?`<div id="sed" style="border:1px solid var(--acc);border-radius:10px;padding:12px;margin:12px 0"><b>${edit.id?'Edit session':'Add session'}</b>
-  <div class="row" style="margin-top:8px"><label class="fl">Topic<select id="etp">${S.topics.map(t=>`<option value="${t.id}" ${t.id===edit.t?'selected':''}>${esc(t.name)}</option>`).join('')}</select></label>
+  <div class="row" style="margin-top:8px"><label class="fl">Topic<select id="etp">${S.topics.filter(t=>!t.archived||t.id===edit.t).map(t=>`<option value="${t.id}" ${t.id===edit.t?'selected':''}>${esc(t.name)}</option>`).join('')}</select></label>
   <label class="fl">Start<input type="datetime-local" id="ess" value="${toLI(edit.s)}" max="${toLI(Date.now())}"></label>
   <label class="fl">End<input type="datetime-local" id="eee" value="${toLI(edit.e)}" max="${toLI(Date.now())}"></label></div>
   ${edit.err?`<div class="err">${esc(edit.err)}</div>`:''}
@@ -265,7 +285,7 @@ function vStats(){
   else h+=stat.c==='cal'?yearCal(s,dm):barChart(v,s,e,keys,dm,total)}
  h+='</div>';
  if(v==='day')h+=sessCard(dayIt,s);
- h+=`<div class="card"><b>By topic</b>`+S.topics.map(t=>{const x=tt[t.id]||0;return `<div class="it"><span class="dot" style="background:${t.color}"></span><span>${esc(t.name)}</span><span class="mut">${v==='day'?Math.round(x/(t.goal*6e4)*100)+'% of goal · ':''}${hm(x)}</span></div>`}).join('')+`</div>`;
+ h+=`<div class="card"><b>By topic</b>`+S.topics.filter(t=>!t.archived||tt[t.id]).map(t=>{const x=tt[t.id]||0;return `<div class="it"><span class="dot" style="background:${t.color}"></span><span>${esc(t.name)}${t.archived?' <small class="mut">(deleted)</small>':''}</span><span class="mut">${v==='day'?Math.round(x/(t.goal*6e4)*100)+'% of goal · ':''}${hm(x)}</span></div>`}).join('')+`</div>`;
  return h}
 
 function pauseAll(){const p=S.pomo,now=Date.now();
@@ -434,7 +454,7 @@ function tick(){
  else if(p.phase==='break'&&!p.paused&&now>=p.end){p.phase='idle';notify('Break is over','Ready for the next focus session?','break');save();render()}
  if(tab==='stats'){if(!edit&&(S.run||stat.m==='time')&&(++statN)%(S.run?5:30)===0)render();updatePop();return}
  const [a,b]=today();let tot=0,goal=0;
- S.topics.forEach(t=>{const ms=spent(t.id,a,b),pc=Math.min(100,ms/(t.goal*6e4)*100);tot+=Math.min(ms,t.goal*6e4);goal+=t.goal*6e4;
+ live().forEach(t=>{const ms=spent(t.id,a,b),pc=Math.min(100,ms/(t.goal*6e4)*100);tot+=Math.min(ms,t.goal*6e4);goal+=t.goal*6e4;
   document.querySelectorAll(`[data-t="${t.id}"]`).forEach(e=>e.textContent=fmt(ms));
   document.querySelectorAll(`[data-bar="${t.id}"]`).forEach(br=>br.style.width=pc+'%');
   const pt=document.querySelector(`[data-pct="${t.id}"]`);if(pt)pt.textContent=Math.round(pc)+'% of '+t.goal+' min'+(pc>=100?' · goal reached':'')});
@@ -446,7 +466,10 @@ function tick(){
 
 function addTodo(text,q){text=text.trim();if(!text)return;S.todos.push({id:uid(),text,q:+q,done:false});save();render()}
 function addTopic(){const n=$('#tn').value.trim();if(!n)return;const g=Math.max(5,+$('#tg').value||60);
- S.topics.push({id:uid(),name:n,goal:g,color:COL[S.topics.length%COL.length]});if(!S.pomo.topic)S.pomo.topic=S.topics[0].id;save();render()}
+ S.topics.push({id:uid(),name:n,goal:g,color:newColor||nextColor()});newColor=null;if(!live().some(t=>t.id===S.pomo.topic))S.pomo.topic=live()[0].id;save();render()}
+function saveTopic(){const t=topic(topicEd&&topicEd.id);if(!t){topicEd=null;return render()}
+ const n=$('#teName').value.trim();if(!n){$('#teErr').textContent='Enter a name.';return}
+ t.name=n;t.goal=Math.max(5,+$('#teGoal').value||t.goal);t.color=topicEd.color;topicEd=null;save();render()}
 
 document.addEventListener('click',e=>{
  getCtx();
@@ -481,9 +504,17 @@ document.addEventListener('click',e=>{
  if(act==='stop')stopAll();
  if(act==='pause')pauseAll();
  if(act==='resume')resumeAll();
- if(act==='delTopic'){if(S.run&&S.run.t===id)stopRun();if(S.pause&&S.pause.t===id)S.pause=null;S.topics=S.topics.filter(t=>t.id!==id);S.log=S.log.filter(l=>l.t!==id)}
+ if(act==='pickColor'){setColor(el.dataset.k,el.dataset.c,el.closest('.sw'));const d=$('[data-tedot]');if(d&&el.dataset.k==='edit')d.style.background=el.dataset.c;return}
+ if(act==='editTopic'){const t=topic(id);if(t)topicEd={id,name:t.name,goal:t.goal,color:t.color};render();const n=$('#teName');if(n){n.focus();n.select()}return}
+ if(act==='teCancel'){topicEd=null;return render()}
+ if(act==='teSave')return saveTopic();
+ if(act==='delTopic'){const t=topic(id);if(!t)return;if(S.run&&S.run.t===id)stopAll();if(S.pause&&S.pause.t===id)S.pause=null;
+  t.archived=true;if(topicEd&&topicEd.id===id)topicEd=null;if(S.pomo.topic===id)S.pomo.topic=live()[0]?.id||'';purgeArm=null;
+  msg('Deleted "'+t.name+'". Its past sessions stay in Stats, and you can restore it at the bottom of Topics.')}
+ if(act==='restoreTopic'){const t=topic(id);if(t)t.archived=false;purgeArm=null;if(!S.pomo.topic)S.pomo.topic=id}
+ if(act==='purgeTopic'){if(purgeArm!==id){purgeArm=id;return render()}purgeArm=null;S.topics=S.topics.filter(t=>t.id!==id);S.log=S.log.filter(l=>l.t!==id)}
  if(act==='pStart'){try{if('Notification' in window&&Notification.permission==='default')Notification.requestPermission().then(render)}catch(e){}
- const t=S.pomo.topic||S.topics[0]?.id;if(!t)return;S.pomo.topic=t;S.pomo.paused=false;S.pomo.phase='focus';S.pomo.end=Date.now()+S.pomo.focus*6e4;startRun(t)}
+ const t=live().some(x=>x.id===S.pomo.topic)?S.pomo.topic:live()[0]?.id;if(!t)return;S.pomo.topic=t;S.pomo.paused=false;S.pomo.phase='focus';S.pomo.end=Date.now()+S.pomo.focus*6e4;startRun(t)}
  if(act==='pStop')stopAll();
  if(act==='bStart')startBreak();
  if(act==='bSkip')skipBreak();
@@ -493,7 +524,7 @@ document.addEventListener('click',e=>{
  save();render()});
 document.addEventListener('change',e=>{
  if(!ME)return;
- const el=e.target.closest('[data-act]');if(!el)return;const act=el.dataset.act,id=el.dataset.id,t=S.todos.find(x=>x.id===id);
+ const el=e.target.closest('[data-act]');if(!el)return;if(el.dataset.act==='pickColorIn'){setColor(el.dataset.k,el.value,el.closest('.sw'));return}const act=el.dataset.act,id=el.dataset.id,t=S.todos.find(x=>x.id===id);
  if(act==='toggle'&&t)t.done=el.checked;
  if(act==='move'&&t)t.q=+el.value;
  if(act==='pTopic')S.pomo.topic=el.value;
@@ -504,10 +535,13 @@ document.addEventListener('change',e=>{
  if(act==='setPop'){S.settings.pop=el.value;if(pw&&!pw.closed){try{pw.close()}catch(x){}pw=null;save();render();popout();return}}
  if(act==='setLogin'){const on=el.checked;window.desktop.setLogin(on).then(r=>{LOGIN=r;render()}).catch(()=>{});return}
  save();render()});
+document.addEventListener('input',e=>{const el=e.target;if(el.dataset&&el.dataset.act==='pickColorIn'){setColor(el.dataset.k,el.value,el.closest('.sw'));const d=$('[data-tedot]');if(d&&el.dataset.k==='edit')d.style.background=el.value}});
 document.addEventListener('submit',e=>{if(e.target.id==='af'){e.preventDefault();submitAuth()}});
 document.addEventListener('keydown',e=>{
  if(e.key==='Enter'&&e.target.id==='srvIn'){srvSet(false);return}
  if(e.key==='Enter'&&e.target.id==='pwNew'){chgPw();return}
+ if(e.key==='Enter'&&(e.target.id==='teName'||e.target.id==='teGoal')){saveTopic();return}
+ if(e.key==='Escape'&&topicEd){topicEd=null;render();return}
  if(e.key!=='Enter'||!e.target.dataset.add||!ME)return;const k=e.target.dataset.add;
  if(k==='topic')addTopic();
  if(k==='todo')addTodo(e.target.value,$('#todoQ').value);

@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS topics(
   goal INTEGER NOT NULL,
   color TEXT NOT NULL,
   pos INTEGER NOT NULL,
+  archived INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY(user_id, id)
 );
 CREATE TABLE IF NOT EXISTS study_sessions(
@@ -60,6 +61,9 @@ async function openDb(file) {
   if (file) fs.mkdirSync(path.dirname(file), { recursive: true });
   const db = file && fs.existsSync(file) ? new SQL.Database(fs.readFileSync(file)) : new SQL.Database();
   db.run(SCHEMA);
+  // Databases from 1.1 and earlier have no archived column.
+  const cols = db.exec('PRAGMA table_info(topics)')[0].values.map(r => r[1]);
+  if (!cols.includes('archived')) db.run('ALTER TABLE topics ADD COLUMN archived INTEGER NOT NULL DEFAULT 0');
 
   let timer = null, dirty = false, closed = false;
   function flush() {
