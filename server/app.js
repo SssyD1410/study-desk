@@ -32,6 +32,7 @@ function parseCookies(h) {
 }
 
 // --- state validation: the client sends its whole state; only well-formed records are stored
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const arr = v => Array.isArray(v) ? v : [];
 const num = (v, d) => Number.isFinite(+v) ? +v : d;
 const str = (v, n) => String(v == null ? '' : v).slice(0, n);
@@ -48,9 +49,20 @@ function cleanState(s) {
   const log = uniq(arr(s.log).filter(l => l && ID_RE.test(l.id) && typeof l.t === 'string' && ID_RE.test(l.t))
     .map(l => ({ id: l.id, t: l.t, s: Math.round(num(l.s, NaN)), e: Math.round(num(l.e, NaN)) }))
     .filter(l => Number.isFinite(l.s) && Number.isFinite(l.e) && l.e > l.s)).slice(0, 500000);
-  const todos = uniq(arr(s.todos).filter(t => t && ID_RE.test(t.id)).slice(0, 5000).map(t => ({
+  const todos = uniq(arr(s.todos).filter(t => t && ID_RE.test(t.id)).slice(0, 50000).map(t => ({
     id: t.id, text: str(t.text, 1000), q: Math.max(0, Math.min(3, Math.round(num(t.q, 1)))), done: !!t.done,
+    ...(DAY_RE.test(t.day) ? { day: t.day } : {}), // planned for this day in the Tracker
+    ...(t.cleared ? { cleared: true } : {}), // cleared from To-do, kept in the Tracker
   })));
+  // Tracker notes by day. null = the client did not send any, so stored notes are left alone.
+  let notes = null;
+  if (s.notes && typeof s.notes === 'object') {
+    notes = {};
+    for (const k of Object.keys(s.notes).slice(0, 50000)) {
+      const text = DAY_RE.test(k) && typeof s.notes[k] === 'string' ? s.notes[k].slice(0, 20000) : '';
+      if (text.trim()) notes[k] = text;
+    }
+  }
   const p = s.pomo && typeof s.pomo === 'object' ? s.pomo : {};
   const pomo = {
     focus: Math.max(1, Math.min(240, Math.round(num(p.focus, 25)))),
@@ -72,7 +84,7 @@ function cleanState(s) {
     clock: ['auto', '12', '24'].includes(st.clock) ? st.clock : 'auto',
     pop: ['float', 'top', 'bottom', 'corner'].includes(st.pop) ? st.pop : 'float',
   };
-  return { topics, log, todos, prefs: { run, pause, pomo, notified, settings } };
+  return { topics, log, todos, notes, prefs: { run, pause, pomo, notified, settings } };
 }
 
 function createApp({ db, publicDir = path.join(__dirname, '..', 'public'), localOnly = false, allowSignup = true }) {
@@ -200,7 +212,7 @@ function createApp({ db, publicDir = path.join(__dirname, '..', 'public'), local
     if (typeof password !== 'string' || !await verifyPassword(password, u.pass_hash)) { failed(req); return res.status(400).json({ error: 'Password is wrong.' }); }
     const id = req.user.id;
     db.tx(() => {
-      for (const t of ['auth_sessions', 'topics', 'study_sessions', 'todos', 'user_prefs']) db.run(`DELETE FROM ${t} WHERE user_id = ?`, [id]);
+      for (const t of ['auth_sessions', 'topics', 'study_sessions', 'todos', 'day_notes', 'user_prefs']) db.run(`DELETE FROM ${t} WHERE user_id = ?`, [id]);
       db.run('DELETE FROM users WHERE id = ?', [id]);
     });
     res.clearCookie(COOKIE, { path: '/' });
@@ -214,7 +226,9 @@ function createApp({ db, publicDir = path.join(__dirname, '..', 'public'), local
       topics: db.all('SELECT id, name, goal, color, archived FROM topics WHERE user_id = ? ORDER BY pos', [uid])
         .map(({ archived, ...t }) => (archived ? { ...t, archived: true } : t)),
       log: db.all('SELECT id, topic_id AS t, start_ms AS s, end_ms AS e FROM study_sessions WHERE user_id = ? ORDER BY start_ms', [uid]),
-      todos: db.all('SELECT id, text, quadrant AS q, done FROM todos WHERE user_id = ? ORDER BY pos', [uid]).map(t => ({ ...t, done: !!t.done })),
+      todos: db.all('SELECT id, text, quadrant AS q, done, day, cleared FROM todos WHERE user_id = ? ORDER BY pos', [uid])
+        .map(({ day, cleared, ...t }) => ({ ...t, done: !!t.done, ...(day ? { day } : {}), ...(cleared ? { cleared: true } : {}) })),
+      notes: Object.fromEntries(db.all('SELECT day, text FROM day_notes WHERE user_id = ? ORDER BY day', [uid]).map(n => [n.day, n.text])),
       run: p.run || null, pause: p.pause || null, pomo: p.pomo, notified: p.notified || {}, settings: p.settings,
     };
   }
@@ -235,7 +249,11 @@ function createApp({ db, publicDir = path.join(__dirname, '..', 'public'), local
       for (const t of ['topics', 'study_sessions', 'todos']) db.run(`DELETE FROM ${t} WHERE user_id = ?`, [uid]);
       s.topics.forEach((t, i) => db.run('INSERT INTO topics(user_id, id, name, goal, color, pos, archived) VALUES(?,?,?,?,?,?,?)', [uid, t.id, t.name, t.goal, t.color, i, t.archived ? 1 : 0]));
       for (const l of s.log) db.run('INSERT INTO study_sessions(user_id, id, topic_id, start_ms, end_ms) VALUES(?,?,?,?,?)', [uid, l.id, l.t, l.s, l.e]);
-      s.todos.forEach((t, i) => db.run('INSERT INTO todos(user_id, id, text, quadrant, done, pos) VALUES(?,?,?,?,?,?)', [uid, t.id, t.text, t.q, t.done ? 1 : 0, i]));
+      s.todos.forEach((t, i) => db.run('INSERT INTO todos(user_id, id, text, quadrant, done, pos, day, cleared) VALUES(?,?,?,?,?,?,?,?)', [uid, t.id, t.text, t.q, t.done ? 1 : 0, i, t.day || '', t.cleared ? 1 : 0]));
+      if (s.notes) {
+        db.run('DELETE FROM day_notes WHERE user_id = ?', [uid]);
+        for (const day in s.notes) db.run('INSERT INTO day_notes(user_id, day, text) VALUES(?,?,?)', [uid, day, s.notes[day]]);
+      }
       db.run('INSERT INTO user_prefs(user_id, data) VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET data = excluded.data', [uid, JSON.stringify(s.prefs)]);
       db.run('UPDATE users SET rev = rev + 1 WHERE id = ?', [uid]);
     });

@@ -19,14 +19,15 @@ The installers are not code-signed, so the first launch needs one extra step:
 
 ## Features
 
-- **Home start page:** the app opens on a summary of today: progress toward your goals, time studied, pomodoros, your day streak, quick-start buttons for each topic, urgent tasks and the last 7 days.
+- **Home start page:** the app opens on a summary of today: progress toward your goals, time studied, pomodoros, your day streak, your Tracker page for today and the next six days, quick-start buttons for each topic, urgent tasks and the last 7 days.
 - **Starts with your computer:** the desktop app shows a splash screen while it loads and, by default, opens when you sign in to your computer (turn this off under **Settings → Open at login**).
 - **Your time zone:** days, weeks, months and charts follow your time zone and daylight-saving changes. It uses your computer's zone automatically, or pick one under **Settings → Time zone**. You can also choose a 12-hour or 24-hour clock.
 - **Accounts:** sign up, sign in, sign out, change password (signs out your other devices), delete account.
 - **Topics:** daily goals with live timers, pause/resume, and a goal-reached alert. Pick a color when you add a topic, and rename or recolor it later with the pencil button. Deleting a topic keeps its past sessions in Stats; restore it or delete it forever under **Deleted topics** at the bottom of the Topics tab.
 - **Pomodoro:** focus and break timers that count toward a topic, with loud alerts and a pop-out always-on-top timer. The pop-out timer can be a floating window, a full-width banner at the top or bottom of the screen, or a small card in the corner.
-- **Matrix and To-do:** one shared task list, sorted into urgent/important quadrants.
-- **Stats:** day timeline, week timeline or stacked bars, month and year calendars; add, edit and delete sessions by hand.
+- **Matrix and To-do:** one shared task list, sorted into urgent/important quadrants. Click a task to edit it, or use its calendar icon to plan it for a day.
+- **Calendar → Tracker:** a notebook with a page per day. Write what you learned today, and plan what to learn on future days. Plans are tasks in the Matrix, so changes in either place show in both. Switch between week and month.
+- **Calendar → Stats:** day timeline, week timeline or stacked bars, month and year calendars; add, edit and delete sessions by hand.
 - **Backup:** download or copy your data as JSON and restore it later. Backups from the original single-file Study Desk can be restored too.
 
 ## Where your data lives
@@ -97,8 +98,8 @@ scripts/    icon generator
 Push a version tag. GitHub Actions runs the tests, builds the Windows and macOS installers and attaches them to a new release:
 
 ```bash
-git tag v1.2.0
-git push origin v1.2.0
+git tag v1.3.0
+git push origin v1.3.0
 ```
 
 ## License

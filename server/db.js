@@ -47,7 +47,15 @@ CREATE TABLE IF NOT EXISTS todos(
   quadrant INTEGER NOT NULL,
   done INTEGER NOT NULL,
   pos INTEGER NOT NULL,
+  day TEXT NOT NULL DEFAULT '',
+  cleared INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY(user_id, id)
+);
+CREATE TABLE IF NOT EXISTS day_notes(
+  user_id INTEGER NOT NULL,
+  day TEXT NOT NULL,
+  text TEXT NOT NULL,
+  PRIMARY KEY(user_id, day)
 );
 CREATE TABLE IF NOT EXISTS user_prefs(
   user_id INTEGER PRIMARY KEY,
@@ -61,9 +69,14 @@ async function openDb(file) {
   if (file) fs.mkdirSync(path.dirname(file), { recursive: true });
   const db = file && fs.existsSync(file) ? new SQL.Database(fs.readFileSync(file)) : new SQL.Database();
   db.run(SCHEMA);
-  // Databases from 1.1 and earlier have no archived column.
-  const cols = db.exec('PRAGMA table_info(topics)')[0].values.map(r => r[1]);
-  if (!cols.includes('archived')) db.run('ALTER TABLE topics ADD COLUMN archived INTEGER NOT NULL DEFAULT 0');
+  // Add columns that databases from older versions do not have yet.
+  const addColumn = (table, col, def) => {
+    const cols = db.exec(`PRAGMA table_info(${table})`)[0].values.map(r => r[1]);
+    if (!cols.includes(col)) db.run(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`);
+  };
+  addColumn('topics', 'archived', 'INTEGER NOT NULL DEFAULT 0'); // 1.2
+  addColumn('todos', 'day', "TEXT NOT NULL DEFAULT ''"); // 1.3
+  addColumn('todos', 'cleared', 'INTEGER NOT NULL DEFAULT 0'); // 1.3
 
   let timer = null, dirty = false, closed = false;
   function flush() {

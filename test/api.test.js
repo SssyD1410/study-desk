@@ -125,7 +125,7 @@ test('deleted topics keep their history', async () => {
   assert.equal(s.log[0].t, 'math1');
 });
 
-test('upgrades a 1.1 database without the archived column', async () => {
+test('upgrades a 1.1 database', async () => {
   const { openDb } = require('../server/db');
   const f = path.join(dir, 'old', 'studydesk.sqlite');
   const initSqlJs = require('sql.js');
@@ -133,9 +133,31 @@ test('upgrades a 1.1 database without the archived column', async () => {
   const old = new SQL.Database();
   old.run('CREATE TABLE topics(user_id INTEGER NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL, goal INTEGER NOT NULL, color TEXT NOT NULL, pos INTEGER NOT NULL, PRIMARY KEY(user_id, id))');
   old.run("INSERT INTO topics VALUES(1,'t1','Old',60,'#1f6f5c',0)");
+  old.run('CREATE TABLE todos(user_id INTEGER NOT NULL, id TEXT NOT NULL, text TEXT NOT NULL, quadrant INTEGER NOT NULL, done INTEGER NOT NULL, pos INTEGER NOT NULL, PRIMARY KEY(user_id, id))');
+  old.run("INSERT INTO todos VALUES(1,'d1','Old task',1,0,0)");
   fs.mkdirSync(path.dirname(f), { recursive: true });
   fs.writeFileSync(f, Buffer.from(old.export()));
   const db = await openDb(f);
   assert.deepEqual(db.all('SELECT id, archived FROM topics'), [{ id: 't1', archived: 0 }]);
+  assert.deepEqual(db.all('SELECT id, day, cleared FROM todos'), [{ id: 'd1', day: '', cleared: 0 }]);
+  assert.deepEqual(db.all('SELECT * FROM day_notes'), []);
   db.close();
+});
+
+test('tracker notes and planned days', async () => {
+  const a = client();
+  await a('POST', '/api/register', { username: 'tracker', password: 'correct horse battery' });
+  const todos = [{ id: 'p1', text: 'Eigenvalues', q: 1, done: false, day: '2026-12-12' }, { id: 'p2', text: 'Old plan', q: 0, done: true, day: '2026-12-01', cleared: true }, { id: 'p3', text: 'Undated', q: 2, done: false }];
+  const notes = { '2026-12-09': 'Learned about determinants\nand rank' };
+  await a('PUT', '/api/state', { baseRev: 0, state: state({ todos, notes: { ...notes, 'not-a-day': 'x', '2026-12-10': '   ' } }) });
+  let s = (await a('GET', '/api/state')).data.state;
+  assert.deepEqual(s.todos, todos);
+  assert.deepEqual(s.notes, notes);
+  // a client that knows nothing about notes does not erase them; an empty object does
+  await a('PUT', '/api/state', { baseRev: 1, state: state({ todos: [{ id: 'p1', text: 'x', q: 1, done: false, day: 'soon' }] }) });
+  s = (await a('GET', '/api/state')).data.state;
+  assert.deepEqual(s.notes, notes);
+  assert.equal(s.todos[0].day, undefined);
+  await a('PUT', '/api/state', { baseRev: 2, state: state({ notes: {} }) });
+  assert.deepEqual((await a('GET', '/api/state')).data.state.notes, {});
 });
